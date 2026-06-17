@@ -1,13 +1,8 @@
-/*
-  pages/product.js
-  - 商品详情（根据 ?id=...）
-  - 详情页选项卡（详情/参数/评价）
-*/
-
 import { productById } from "../product-data.js";
 import { addToCart } from "../cart-store.js";
 import { syncBadges, toast } from "../app.js";
 import { productImageUrl } from "../ui-products.js";
+import { getNearbyStoresForProduct } from "../store-pickup-data.js";
 
 function getId() {
   const sp = new URLSearchParams(window.location.search);
@@ -45,7 +40,7 @@ function renderProduct() {
 
   if (!p) {
     if (nameEl) nameEl.textContent = "商品不存在";
-    if (metaEl) metaEl.textContent = "请从“分类/商品”页面进入";
+    if (metaEl) metaEl.textContent = '请从「分类/商品」页面进入';
     if (priceEl) priceEl.textContent = "—";
     if (descEl) descEl.textContent = "未找到对应商品 id。";
     return;
@@ -68,6 +63,7 @@ function renderProduct() {
 
   initGallery(p);
   fillPanels(p);
+  initStorePickup(p.id);
 }
 
 function initGallery(p) {
@@ -188,6 +184,96 @@ function fillPanels(p) {
       </div>
     `;
   }
+}
+
+function initStorePickup(productId) {
+  const citySelect = document.querySelector("[data-role='pickup-city-select']");
+  const storesWrap = document.querySelector("[data-role='pickup-stores']");
+  if (!citySelect || !storesWrap) return;
+
+  let selectedStoreId = "";
+
+  function render(city) {
+    const stores = getNearbyStoresForProduct(productId, city);
+    if (stores.length === 0) {
+      storesWrap.innerHTML = `<div class="notice"><strong>暂无门店：</strong>该城市暂无 Aurora 门店。</div>`;
+      return;
+    }
+
+    storesWrap.innerHTML = `
+      <div class="store-list">
+        ${stores
+          .map(
+            (s) => `
+          <div class="store-item store-item--selectable ${s.stock === 0 ? "store-item--oos" : ""} ${selectedStoreId === s.id ? "store-item--selected" : ""}" data-store-id="${s.id}">
+            <div class="store-info">
+              <div class="store-name">${escapeHTML(s.name)}</div>
+              <div class="store-meta">
+                <span>${escapeHTML(s.district)} · ${escapeHTML(s.address)}</span>
+                <span>${s.distance} km</span>
+                <span>营业 ${escapeHTML(s.hours)}</span>
+              </div>
+            </div>
+            <div class="store-badges">
+              ${s.stock > 0 ? `<span class="chip chip--ok">有货 (${s.stock}件)</span>` : `<span class="chip chip--danger">缺货</span>`}
+              ${s.pickupTime ? `<span class="chip chip--info">${escapeHTML(s.pickupTime)}</span>` : ""}
+              ${s.canFitting ? `<span class="chip chip--accent">支持试穿</span>` : ""}
+            </div>
+          </div>
+        `
+          )
+          .join("")}
+      </div>
+      <div style="margin-top:14px; display:flex; gap:10px; flex-wrap:wrap;">
+        <button class="btn primary" type="button" data-role="pickup-checkout-btn" ${!selectedStoreId ? "disabled" : ""}>
+          去门店自提
+        </button>
+        <span class="muted" style="font-size:13px; align-self:center;">选择门店后可直接跳转到结算</span>
+      </div>
+    `;
+
+    storesWrap.querySelectorAll(".store-item--selectable").forEach((el) => {
+      el.addEventListener("click", () => {
+        const storeId = el.dataset.storeId;
+        const store = stores.find((s) => s.id === storeId);
+        if (store && store.stock === 0) {
+          toast("门店缺货", "该门店暂无库存，请选择其他门店或快递配送");
+          return;
+        }
+        selectedStoreId = storeId;
+        storesWrap.querySelectorAll(".store-item--selectable").forEach((x) => x.classList.remove("store-item--selected"));
+        el.classList.add("store-item--selected");
+        const btn = storesWrap.querySelector("[data-role='pickup-checkout-btn']");
+        if (btn) btn.disabled = false;
+      });
+    });
+
+    const checkoutBtn = storesWrap.querySelector("[data-role='pickup-checkout-btn']");
+    if (checkoutBtn) {
+      checkoutBtn.addEventListener("click", () => {
+        if (!selectedStoreId) {
+          toast("请选择门店", "请先选择一个自提门店");
+          return;
+        }
+        const qtyEl = document.querySelector("[data-role='qty']");
+        const qty = Math.max(1, Math.min(99, Number(qtyEl?.value || 1) || 1));
+        addToCart(productId, qty);
+        syncBadges();
+
+        const url = new URL("./checkout.html", window.location.href);
+        url.searchParams.set("pickup", "1");
+        url.searchParams.set("storeId", selectedStoreId);
+        url.searchParams.set("city", citySelect.value);
+        window.location.href = url.toString();
+      });
+    }
+  }
+
+  citySelect.addEventListener("change", () => {
+    selectedStoreId = "";
+    render(citySelect.value);
+  });
+  render(citySelect.value);
 }
 
 function escapeHTML(s) {

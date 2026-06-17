@@ -1,10 +1,3 @@
-/*
-  order-store.js
-  说明：订单（localStorage）模型层
-  - 由 checkout 页面创建订单
-  - orders 页面读取展示
-*/
-
 import { readJSON, writeJSON } from "./store.js";
 
 const ORDER_KEY = "aurora_orders_v1";
@@ -20,6 +13,11 @@ function normalize(list) {
       receiver: String(o?.receiver || ""),
       phone: String(o?.phone || ""),
       address: String(o?.address || ""),
+      deliveryMethod: String(o?.deliveryMethod || "express"),
+      storeId: String(o?.storeId || ""),
+      storeName: String(o?.storeName || ""),
+      pickupCode: String(o?.pickupCode || ""),
+      storeReview: o?.storeReview || null,
       items: Array.isArray(o?.items) ? o.items : []
     }))
     .filter((o) => o.id);
@@ -33,21 +31,34 @@ export function saveOrders(list) {
   writeJSON(ORDER_KEY, normalize(list));
 }
 
-export function createOrder({ payable, receiver, phone, address, items }) {
+export function createOrder({ payable, receiver, phone, address, items, deliveryMethod = "express", storeId = "", storeName = "", pickupCode = "" }) {
   const orders = getOrders();
   const now = Date.now();
   const id = `A${now}`;
   const order = {
     id,
     createdAt: now,
-    status: "待发货",
+    status: deliveryMethod === "pickup" ? "待取货" : "待发货",
     payable: Number(payable || 0),
     receiver: String(receiver || ""),
     phone: String(phone || ""),
     address: String(address || ""),
+    deliveryMethod: String(deliveryMethod || "express"),
+    storeId: String(storeId || ""),
+    storeName: String(storeName || ""),
+    pickupCode: String(pickupCode || ""),
+    storeReview: null,
     items: Array.isArray(items) ? items : []
   };
   saveOrders([order, ...orders]);
   return order;
 }
 
+export function updateOrderReview(orderId, review) {
+  const orders = getOrders();
+  const idx = orders.findIndex((o) => o.id === orderId);
+  if (idx < 0) return null;
+  orders[idx].storeReview = review;
+  saveOrders(orders);
+  return orders[idx];
+}
