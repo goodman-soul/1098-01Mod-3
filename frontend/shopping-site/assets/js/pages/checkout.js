@@ -338,15 +338,27 @@ function bindSubmit(res) {
       if (!/^[0-9+\-\s]{7,20}$/.test(phone)) return toast("手机号格式", "请输入正确的手机号/电话");
       if (!selectedStoreId) return toast("门店提示", "请选择取货门店");
 
+      const cart = getCart();
+      const avail = checkCartPickupAvailability(cart.items, selectedStoreId);
+      if (avail.unavailable.length > 0) {
+        const names = avail.unavailable
+          .map((u) => {
+            const p = productById(u.id);
+            return p ? `${p.name}（需${u.qty}件，门店仅${u.stock}件）` : u.id;
+          })
+          .join("、");
+        toast("库存不足", `以下商品库存不足：${names}。请换店或改为快递配送。`);
+        return;
+      }
+
       const store = getStoreById(selectedStoreId);
       if (!store) return toast("门店提示", "门店信息异常");
 
       const pickupCode = generatePickupCode();
-      const cart = getCart();
-      const pickupPayable = res.subtotal >= 199 ? res.subtotal - res.discount : res.subtotal + 15 - res.discount;
+      const pickupPayable = Math.max(0, res.subtotal - res.discount);
 
       const order = createOrder({
-        payable: Math.max(0, pickupPayable),
+        payable: pickupPayable,
         receiver,
         phone,
         address: `${store.city} ${store.district} ${store.address}`,
